@@ -1,0 +1,13 @@
+{
+  "name": "freeslide-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Relay between a phone running Freeslide and an AI that drives it",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
