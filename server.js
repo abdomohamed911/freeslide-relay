@@ -161,6 +161,81 @@ ${phone.seen ? ' · last seen ' + Math.round((now() - phone.seen) / 1000) + 's a
   res.end(html.replace(/\$HOST/g, String(req_host)).replace(/\$AI_KEY_HIDDEN/g, 'YOUR-AI-KEY'));
 }
 
+
+// An OpenAPI document, so a custom GPT Action (or any tool that reads OpenAPI) can be pointed
+// at https://<this host>/openapi.json instead of having the schema typed in by hand.
+function openapi(host) {
+  const answer = {
+    description: 'The phone answer, or an error',
+    content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
+  };
+  return {
+    openapi: '3.0.3',
+    info: {
+      title: 'Freeslide phone control',
+      version: '1.0.0',
+      description: 'Read and act on an Android phone running Freeslide. Use /v1/status first to see whether the phone is connected.',
+    },
+    servers: [{ url: 'https://' + host }],
+    security: [{ bearerAuth: [] }],
+    components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
+    paths: {
+      '/v1/status': {
+        get: {
+          operationId: 'phoneStatus',
+          summary: 'Whether the phone is connected, and what it is doing right now',
+          responses: { '200': answer },
+        },
+      },
+      '/v1/do': {
+        post: {
+          operationId: 'phoneCommand',
+          summary: 'Send one command to the phone and return its answer',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['action'],
+                  properties: {
+                    action: {
+                      type: 'string',
+                      enum: ['state', 'shot', 'tap', 'press', 'long', 'type', 'enter', 'swipe', 'drag', 'scroll', 'key', 'open', 'apps', 'notifications', 'stop'],
+                      description: 'state reads the screen and lists the elements; tap needs x,y; press needs id; type needs text and id; swipe and drag need x1,y1,x2,y2; scroll takes down; key takes name (back, home, recents, notifications, quick, lock); open takes package; apps takes query.',
+                    },
+                    args: { type: 'object', additionalProperties: true, description: 'Arguments for the action.' },
+                  },
+                },
+              },
+            },
+          },
+          responses: { '200': answer, '504': answer },
+        },
+      },
+      '/v1/goal': {
+        post: {
+          operationId: 'phoneGoal',
+          summary: 'Hand the phone a whole task in plain words and return at once',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['text'],
+                  properties: { text: { type: 'string', description: 'What to do, in words.' } },
+                },
+              },
+            },
+          },
+          responses: { '200': answer },
+        },
+      },
+    },
+  };
+}
+
 let req_host = 'this-host';
 
 const server = http.createServer(async (req, res) => {
@@ -169,6 +244,11 @@ const server = http.createServer(async (req, res) => {
   req_host = req.headers.host || 'this-host';
   try {
     if (path === '/health') return json(res, 200, { ok: true });
+    if (path === '/openapi.json') {
+      const doc = JSON.stringify(openapi(req_host), null, 2);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(doc);
+    }
     if (path === '/' && req.method === 'GET') return page(res);
 
     if (path === '/phone/poll' && req.method === 'GET') {
