@@ -12,6 +12,9 @@ const AI_WAIT_MS = 20000;
 const CONNECTED_MS = 45000;
 
 const phone = { seen: 0, state: 'unknown', status: '' };
+// The phone is the authority for the AI key: it sends the current one with every poll, so
+// revoking in the app cuts a caller off without touching Render.
+let expectedAi = '';
 const queue = [];
 const pollers = [];
 const waiters = new Map();
@@ -40,6 +43,7 @@ function readBody(req) {
 
 const bearer = (req) => String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '').trim();
 const authed = (req, key) => Boolean(key) && bearer(req) === key;
+const aiOk = (req) => authed(req, expectedAi || AI_KEY);
 
 function deliver() {
   while (queue.length && pollers.length) {
@@ -51,6 +55,8 @@ function deliver() {
 
 function phonePoll(req, res, url) {
   phone.seen = now();
+  const ai = req.headers['x-freeslide-ai'];
+  if (ai && String(ai).length >= 16) expectedAi = String(ai);
   const s = url.searchParams.get('state');
   if (s) phone.state = s.slice(0, 40);
   const st = url.searchParams.get('status');
@@ -261,11 +267,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (path === '/v1/status' && req.method === 'GET') {
-      if (!authed(req, AI_KEY)) return json(res, 401, { ok: false, error: 'ai key wrong' });
+      if (!aiOk(req)) return json(res, 401, { ok: false, error: 'ai key wrong' });
       return status(res);
     }
     if ((path === '/v1/do' || path === '/v1/goal') && req.method === 'POST') {
-      if (!authed(req, AI_KEY)) return json(res, 401, { ok: false, error: 'ai key wrong' });
+      if (!aiOk(req)) return json(res, 401, { ok: false, error: 'ai key wrong' });
       if (path === '/v1/goal') {
         const b = await readBody(req);
         b.action = 'goal';
